@@ -1,0 +1,303 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container" x-data="chartGenerator()">
+    <div class="app-grid">
+        <!-- Left Panel: Input -->
+        <div class="panel input-panel">
+            <h2 class="panel-title">
+                <i class="fas fa-table"></i>
+                Data Input
+            </h2>
+
+            <!-- Chart Type Selection -->
+            <div class="form-section">
+                <label class="form-label">Chart Type</label>
+                <div class="chart-type-grid">
+                    {% for value, name in chart_types %}
+                    <button type="button"
+                            class="chart-type-btn"
+                            :class="{ 'active': chartType === '{{ value }}' }"
+                            @click="chartType = '{{ value }}'">
+                        <i class="fas fa-{% if value == 'line' %}chart-line{% elif value == 'bar' %}chart-bar{% elif value == 'horizontal_bar' %}bars{% elif value == 'pie' %}chart-pie{% elif value == 'scatter' %}braille{% elif value == 'area' %}chart-area{% endif %}"></i>
+                        <span>{{ name }}</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Labels Section -->
+            <div class="form-section">
+                <label class="form-label">Labels</label>
+                <div class="labels-grid">
+                    <div class="form-group">
+                        <input type="text" x-model="title" placeholder="Chart Title" class="form-input">
+                    </div>
+                    <div class="form-group">
+                        <input type="text" x-model="legendLabel" placeholder="Legend Label" class="form-input">
+                    </div>
+                    <div class="form-group">
+                        <input type="text" x-model="xLabel" placeholder="X-Axis Label" class="form-input"
+                               :disabled="chartType === 'pie'">
+                    </div>
+                    <div class="form-group">
+                        <input type="text" x-model="yLabel" placeholder="Y-Axis Label" class="form-input"
+                               :disabled="chartType === 'pie' || chartType === 'horizontal_bar'">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Points Table -->
+            <div class="form-section">
+                <div class="section-header">
+                    <label class="form-label">Data Points</label>
+                    <button type="button" @click="addRow()" class="btn btn-sm btn-secondary">
+                        <i class="fas fa-plus"></i> Add Row
+                    </button>
+                </div>
+
+                <div class="data-table-wrapper">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th x-text="chartType === 'pie' ? 'Label' : 'X Value'"></th>
+                                <th x-text="chartType === 'pie' ? 'Value' : 'Y Value'"></th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="(point, index) in dataPoints" :key="index">
+                                <tr>
+                                    <td class="row-num" x-text="index + 1"></td>
+                                    <td>
+                                        <input type="text"
+                                               x-model="point.x"
+                                               :placeholder="chartType === 'pie' ? 'Category' : 'X value'"
+                                               class="table-input">
+                                    </td>
+                                    <td>
+                                        <input type="number"
+                                               x-model="point.y"
+                                               placeholder="Value"
+                                               step="any"
+                                               class="table-input">
+                                    </td>
+                                    <td>
+                                        <button type="button"
+                                                @click="removeRow(index)"
+                                                class="btn-icon btn-delete"
+                                                :disabled="dataPoints.length <= 1">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Quick Add Buttons -->
+                <div class="quick-actions">
+                    <button type="button" @click="addMultipleRows(5)" class="btn btn-sm btn-outline">
+                        <i class="fas fa-layer-group"></i> Add 5 Rows
+                    </button>
+                    <button type="button" @click="clearAll()" class="btn btn-sm btn-outline btn-danger">
+                        <i class="fas fa-eraser"></i> Clear All
+                    </button>
+                    <button type="button" @click="loadSampleData()" class="btn btn-sm btn-outline">
+                        <i class="fas fa-magic"></i> Sample Data
+                    </button>
+                </div>
+            </div>
+
+            <!-- Generate Button -->
+            <button type="button"
+                    @click="generateChart()"
+                    class="btn btn-primary btn-full btn-generate"
+                    :disabled="loading">
+                <span x-show="!loading">
+                    <i class="fas fa-chart-bar"></i> Generate Chart
+                </span>
+                <span x-show="loading">
+                    <i class="fas fa-spinner fa-spin"></i> Generating...
+                </span>
+            </button>
+
+            <!-- Error Message -->
+            <div x-show="error" x-transition class="error-message">
+                <i class="fas fa-exclamation-circle"></i>
+                <span x-text="error"></span>
+            </div>
+        </div>
+
+        <!-- Right Panel: Output -->
+        <div class="panel output-panel">
+            <h2 class="panel-title">
+                <i class="fas fa-image"></i>
+                Chart Preview
+            </h2>
+
+            <div class="chart-preview">
+                <!-- Placeholder -->
+                <div x-show="!chartImage && !loading" class="preview-placeholder">
+                    <i class="fas fa-chart-pie"></i>
+                    <p>Your chart will appear here</p>
+                    <span>Enter data and click "Generate Chart"</span>
+                </div>
+
+                <!-- Loading -->
+                <div x-show="loading" class="preview-loading">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <p>Generating your chart...</p>
+                </div>
+
+                <!-- Chart Image -->
+                <div x-show="chartImage && !loading" class="preview-image">
+                    <img :src="chartImage" alt="Generated Chart">
+                </div>
+            </div>
+
+            <!-- Download Button -->
+            <div x-show="chartImage" x-transition class="download-section">
+                <div class="download-options">
+                    <input type="text" x-model="filename" placeholder="filename" class="form-input filename-input">
+                    <span class="file-ext">.png</span>
+                </div>
+                <button type="button" @click="downloadChart()" class="btn btn-success btn-full">
+                    <i class="fas fa-download"></i> Download Chart
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function chartGenerator() {
+    return {
+        chartType: 'bar',
+        title: '',
+        xLabel: '',
+        yLabel: '',
+        legendLabel: '',
+        dataPoints: [
+            { x: '', y: '' },
+            { x: '', y: '' },
+            { x: '', y: '' }
+        ],
+        chartImage: null,
+        loading: false,
+        error: '',
+        filename: 'my-chart',
+
+        addRow() {
+            this.dataPoints.push({ x: '', y: '' });
+        },
+
+        addMultipleRows(count) {
+            for (let i = 0; i < count; i++) {
+                this.dataPoints.push({ x: '', y: '' });
+            }
+        },
+
+        removeRow(index) {
+            if (this.dataPoints.length > 1) {
+                this.dataPoints.splice(index, 1);
+            }
+        },
+
+        clearAll() {
+            this.dataPoints = [{ x: '', y: '' }];
+            this.chartImage = null;
+            this.error = '';
+        },
+
+        loadSampleData() {
+            if (this.chartType === 'pie') {
+                this.title = 'Market Share 2024';
+                this.dataPoints = [
+                    { x: 'Product A', y: 35 },
+                    { x: 'Product B', y: 25 },
+                    { x: 'Product C', y: 20 },
+                    { x: 'Product D', y: 15 },
+                    { x: 'Others', y: 5 }
+                ];
+            } else {
+                this.title = 'Monthly Sales';
+                this.xLabel = 'Month';
+                this.yLabel = 'Sales ($)';
+                this.legendLabel = 'Revenue';
+                this.dataPoints = [
+                    { x: 'Jan', y: 1200 },
+                    { x: 'Feb', y: 1900 },
+                    { x: 'Mar', y: 1500 },
+                    { x: 'Apr', y: 2200 },
+                    { x: 'May', y: 2800 },
+                    { x: 'Jun', y: 2400 }
+                ];
+            }
+        },
+
+        async generateChart() {
+            this.loading = true;
+            this.error = '';
+
+            // Filter out empty rows
+            const validPoints = this.dataPoints.filter(p => p.x !== '' || p.y !== '');
+
+            if (validPoints.length === 0) {
+                this.error = 'Please add at least one data point with values.';
+                this.loading = false;
+                return;
+            }
+
+            try {
+                const response = await fetch('{% url "charts:generate" %}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': '{{ csrf_token }}'
+                    },
+                    body: JSON.stringify({
+                        chart_type: this.chartType,
+                        data_points: validPoints,
+                        title: this.title,
+                        x_label: this.xLabel,
+                        y_label: this.yLabel,
+                        legend_label: this.legendLabel
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    this.chartImage = data.image;
+                } else {
+                    this.error = data.error || 'Failed to generate chart.';
+                }
+            } catch (err) {
+                this.error = 'An error occurred. Please try again.';
+                console.error(err);
+            }
+
+            this.loading = false;
+        },
+
+        async downloadChart() {
+            if (!this.chartImage) return;
+
+            // Create a temporary link and trigger download
+            const link = document.createElement('a');
+            link.href = this.chartImage;
+            link.download = (this.filename || 'chart') + '.png';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+    }
+}
+</script>
+{% endblock %}
